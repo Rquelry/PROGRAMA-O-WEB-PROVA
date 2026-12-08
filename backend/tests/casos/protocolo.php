@@ -31,6 +31,7 @@ function testeJsonInvalido(): int
 {
     $resposta = requisitar(URL . '/pessoas', 'POST', '{"nome":', [
         'Content-Type' => 'application/json',
+        'Cookie' => API_COOKIE,
     ]);
 
     afirmarIgual(400, $resposta['status'], 'JSON quebrado responde 400');
@@ -43,6 +44,7 @@ function testeTipoDeConteudo(): int
 {
     $resposta = requisitar(URL . '/pessoas', 'POST', '{"nome":"x"}', [
         'Content-Type' => 'text/plain',
+        'Cookie' => API_COOKIE,
     ]);
 
     afirmarIgual(415, $resposta['status'], 'corpo sem Content-Type JSON responde 415');
@@ -57,7 +59,7 @@ function testeTipoDeConteudo(): int
         'e a mensagem ensina o cabeçalho certo',
     );
 
-    $semCorpo = requisitar(URL . '/pessoas', 'POST', null);
+    $semCorpo = requisitar(URL . '/pessoas', 'POST', null, ['Cookie' => API_COOKIE]);
 
     afirmarIgual(
         415,
@@ -73,6 +75,7 @@ function testeTipoDeConteudoSemCaixa(): int
     // O nome do tipo é case-insensitive (RFC 9110); "Application/JSON" vale.
     $resposta = requisitar(URL . '/pessoas', 'POST', '{"nome":', [
         'Content-Type' => 'Application/JSON; charset=UTF-8',
+        'Cookie' => API_COOKIE,
     ]);
 
     afirmarIgual(
