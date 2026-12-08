@@ -10,6 +10,19 @@ set -euo pipefail
 API_URL="${API_URL:-http://localhost:8081}"
 FRONTEND_URL="${FRONTEND_URL:-http://localhost:8080}"
 
+if [ -f .env ]; then
+  set -a
+  # The local Compose env file provides the demo login to this test.
+  . ./.env
+  set +a
+fi
+
+: "${APP_LOGIN_USERNAME:?Configure APP_LOGIN_USERNAME in .env}"
+: "${APP_LOGIN_PASSWORD:?Configure APP_LOGIN_PASSWORD in .env}"
+
+cookie_jar=$(mktemp)
+trap 'rm -f "$cookie_jar"' EXIT
+
 falhas=0
 
 verificar_status() {
@@ -45,7 +58,7 @@ gerar_cpf_valido() {
 }
 
 status_http() {
-  curl -s -o /dev/null -w '%{http_code}' "$@"
+  curl -s -b "$cookie_jar" -o /dev/null -w '%{http_code}' "$@"
 }
 
 echo "== 1. Health check da API =="
@@ -56,7 +69,13 @@ echo "== 2. Frontend servido pelo Apache =="
 status=$(status_http "$FRONTEND_URL/")
 verificar_status 'GET / (frontend)' '200' "$status"
 
-echo "== 3. CORS no preflight =="
+echo "== 3. Login de demonstração =="
+login_payload=$(printf '{"username":"%s","password":"%s"}' "$APP_LOGIN_USERNAME" "$APP_LOGIN_PASSWORD")
+status=$(curl -s -c "$cookie_jar" -o /dev/null -w '%{http_code}' -X POST "$API_URL/auth/login" \
+  -H 'Content-Type: application/json' -d "$login_payload")
+verificar_status 'POST /auth/login' '200' "$status"
+
+echo "== 4. CORS no preflight =="
 cabecalho=$(curl -s -o /dev/null -D - -X OPTIONS "$API_URL/pessoas" \
   -H 'Origin: http://localhost:8080' \
   -H 'Access-Control-Request-Method: POST' | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)
@@ -64,11 +83,11 @@ verificar_status 'Header Access-Control-Allow-Origin' \
   'access-control-allow-origin: http://localhost:8080' \
   "$(echo "$cabecalho" | tr '[:upper:]' '[:lower:]')"
 
-echo "== 4. Cadastro (POST) =="
+echo "== 5. Cadastro (POST) =="
 cpf=$(gerar_cpf_valido)
 payload=$(printf '{"nome":"Maria da Silva","cpf":"%s","rg":"12.345.678-9","nome_genitora":"Ana da Silva"}' "$cpf")
 
-resposta=$(curl -s -w '\n%{http_code}' -X POST "$API_URL/pessoas" \
+resposta=$(curl -s -b "$cookie_jar" -w '\n%{http_code}' -X POST "$API_URL/pessoas" \
   -H 'Content-Type: application/json' -d "$payload")
 status=$(echo "$resposta" | tail -n 1)
 corpo=$(echo "$resposta" | sed '$d')
@@ -83,25 +102,25 @@ else
   exit 1
 fi
 
-echo "== 5. CPF duplicado deve ser rejeitado =="
+echo "== 6. CPF duplicado deve ser rejeitado =="
 status=$(status_http -X POST "$API_URL/pessoas" -H 'Content-Type: application/json' -d "$payload")
 verificar_status 'POST /pessoas (CPF repetido)' '422' "$status"
 
-echo "== 6. CPF inválido deve ser rejeitado =="
+echo "== 7. CPF inválido deve ser rejeitado =="
 status=$(status_http -X POST "$API_URL/pessoas" -H 'Content-Type: application/json' \
   -d '{"nome":"Joao Souza","cpf":"111.111.111-11","rg":"MG-1234567","nome_genitora":"Rita Souza"}')
 verificar_status 'POST /pessoas (CPF inválido)' '422' "$status"
 
-echo "== 7. Listagem e busca (GET) =="
+echo "== 8. Listagem e busca (GET) =="
 status=$(status_http "$API_URL/pessoas")
 verificar_status 'GET /pessoas' '200' "$status"
 
 status=$(status_http "$API_URL/pessoas/$id")
 verificar_status "GET /pessoas/$id" '200' "$status"
 
-echo "== 8. Atualização (PUT) =="
+echo "== 9. Atualização (PUT) =="
 atualizado=$(printf '{"nome":"Maria da Silva Santos","cpf":"%s","rg":"12.345.678-9","nome_genitora":"Ana da Silva"}' "$cpf")
-resposta=$(curl -s -w '\n%{http_code}' -X PUT "$API_URL/pessoas/$id" \
+resposta=$(curl -s -b "$cookie_jar" -w '\n%{http_code}' -X PUT "$API_URL/pessoas/$id" \
   -H 'Content-Type: application/json' -d "$atualizado")
 status=$(echo "$resposta" | tail -n 1)
 corpo=$(echo "$resposta" | sed '$d')
@@ -122,7 +141,7 @@ status=$(status_http -X PUT "$API_URL/pessoas/999999" \
   -H 'Content-Type: application/json' -d "$atualizado")
 verificar_status 'PUT /pessoas/999999 (id inexistente)' '404' "$status"
 
-echo "== 9. Remoção (DELETE) =="
+echo "== 10. Remoção (DELETE) =="
 status=$(status_http -X DELETE "$API_URL/pessoas/$id")
 verificar_status "DELETE /pessoas/$id" '204' "$status"
 
@@ -132,9 +151,9 @@ verificar_status "DELETE /pessoas/$id (já removida)" '404' "$status"
 status=$(status_http "$API_URL/pessoas/$id")
 verificar_status "GET /pessoas/$id após exclusão" '404' "$status"
 
-echo "== 10. Método não permitido (405 + Allow) =="
+echo "== 11. Método não permitido (405 + Allow) =="
 cabecalhos=$(curl -s -o /dev/null -D - -X PATCH "$API_URL/pessoas" \
-  -H 'Content-Type: application/json' -d '{}' | tr -d '\r')
+  -b "$cookie_jar" -H 'Content-Type: application/json' -d '{}' | tr -d '\r')
 status=$(printf '%s\n' "$cabecalhos" | head -n 1 | awk '{print $2}')
 verificar_status 'PATCH /pessoas' '405' "$status"
 
@@ -146,7 +165,7 @@ else
   falhas=$((falhas + 1))
 fi
 
-echo "== 11. Rota inexistente =="
+echo "== 12. Rota inexistente =="
 status=$(status_http "$API_URL/nao-existe")
 verificar_status 'GET /nao-existe' '404' "$status"
 

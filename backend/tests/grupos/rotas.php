@@ -32,11 +32,16 @@ function testeRotas(): int
 
     $router = new Router();
 
-    Routes::register($router, static function () use (&$construcoes): never {
-        $construcoes++;
+    Routes::register(
+        $router,
+        static function () use (&$construcoes): never {
+            $construcoes++;
 
-        throw new RuntimeException('a fábrica não deveria ser chamada');
-    }, static fn (): never => throw new RuntimeException('a rota de vendas não deveria ser chamada'), static fn (): never => throw new RuntimeException('a rota de login não deveria ser chamada'));
+            throw new RuntimeException('a fábrica não deveria ser chamada');
+        },
+        static fn (): never => throw new RuntimeException('a rota de vendas não deveria ser chamada'),
+        static fn (): never => throw new RuntimeException('a rota de login não deveria ser chamada'),
+    );
 
     $health = $router->dispatch(pedidoDeTeste('GET', '/health'));
     afirmarIgual(200, $health->status, '/health responde 200');
