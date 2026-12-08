@@ -1,0 +1,41 @@
+name: Docker checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Prepare local environment
+        run: cp .env.example .env
+
+      - name: Build and start application
+        run: docker compose up --build --detach
+
+      - name: Run PHP unit and contract tests
+        run: docker compose --profile testes run --rm unidade
+
+      - name: Run frontend tests
+        run: docker compose --profile testes run --rm frontend-testes
+
+      - name: Run authenticated HTTP tests
+        run: docker compose --profile testes run --rm testes
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down --volumes

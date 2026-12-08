@@ -374,6 +374,8 @@ docker compose --profile testes run --rm testes            # API HTTP, incluindo
 docker compose --profile testes run --rm frontend-testes   # navegador/API/chatbot, sem npm install
 ```
 
+O GitHub Actions executa o build do Compose e essas três suítes em cada push para `main` e pull request.
+
 Ou direto na máquina, se houver `php` e `node`:
 
 ```bash
